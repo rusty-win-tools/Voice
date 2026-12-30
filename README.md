@@ -1,0 +1,42 @@
+![Rusty Voice](docs/images/banner.svg)
+
+# Voice
+
+[Download for Windows](https://github.com/rusty-win-tools/Voice/releases/latest)
+
+Dictate locally with an installed Microsoft desktop speech recognizer. Voice uses the native, in-process Windows Speech API (SAPI), not online dictation. There is no account, model download, remote fallback or microphone activation on startup.
+
+## Dictate and review
+
+1. In **Dictate**, choose an installed speech language matching the speaker. **Start microphone** explicitly uses the default Windows speech input. The input status and **Stop** stay visible across pages. Pause between phrases and wait for final text before stopping. **Esc** also stops input. Minimizing requests a microphone stop.
+2. Alternatively, drop a local WAV or use **Open WAV or TXT**. A WAV goes to the recognizer as a file, never through the microphone. A UTF-8 TXT file or **Add text** appends existing writing for correction; neither is reported as recognized speech. New input appends to this session.
+3. **Review** shows the original and a separate editable transcript. Interim guesses and rejected phrases are not inserted. Correct names, punctuation and line breaks. New phrases preserve your manual changes.
+4. **Vocabulary** can normalize technical terms such as `a p i` → `API` and `see plus plus` → `C++`. Add personal aliases with **Add line**, or edit the list directly, one `heard phrase => replacement` per line. **Save & use** validates and persists the list. Test it in **Try the saved rules**. Choose **Reapply** in Review to rebuild existing text from the original; confirm first if this would replace manual edits.
+5. In **Output**, choose **Notes** (as reviewed), **Chat** (one line), **Email** (greeting, paragraphs and sign-off), **Checklist** (Markdown tasks) or **Code comment** (`//` per line). Verify the exact result. **Copy for pasting** writes only that text; switch apps and press `Ctrl+V`. Voice does not inject keystrokes. **Save as TXT** writes a new UTF-8 file without overwriting an existing one.
+
+**Shortcuts:** `Ctrl+O` open WAV/TXT · `Esc` stop input · `Ctrl+Shift+C` copy and `Ctrl+S` save on Output · `Ctrl+B` toggle sidebar. These are application shortcuts, not global hooks.
+
+## Troubleshooting and limits
+
+- Requires Windows 10/11 with a compatible **Microsoft desktop SAPI recognizer**. If none appears, check **Settings → Time & language → Language & region → Language options → Speech**, then **Check again**. Voice typing, a text-to-speech voice or an online language alone does not guarantee an offline recognizer. Availability varies by language, Windows edition and architecture. Voice does not install or change language packs. Text review and formatting still work without speech.
+- For microphone failures, check **Settings → System → Sound → Input**, the default Windows speech recording device and **Privacy & security → Microphone → Let desktop apps access your microphone**. Close competing recorders, refresh the language list and retry. A stopped session keeps previously finalized phrases; an unfinished last phrase can be lost.
+- Use local, uncompressed RIFF **16-bit mono PCM WAV**, 8–48 kHz (16 kHz recommended), up to one hour. No MP3, stereo or automatic conversion. Dictation accuracy, punctuation, signal level events and very short recordings depend on the installed engine. There is no speaker separation.
+- Corrections are post-processing, not speech-model training. Matches are literal, case-insensitive, whole phrases on one line, longest first. Personal rules override built-ins and replacements are not processed recursively. Up to 256 custom rules / 32 KiB. Input and corrected transcripts are intended for sessions up to 256 KiB; save and clear before continuing.
+
+## Privacy
+
+Voice does not record audio to disk, upload input, read the clipboard automatically or store a transcript history. Original and corrected text stay in process memory unless copied or explicitly saved. Save Notes before closing to keep the reviewed wording. Windows clipboard history/sync and the destination app can retain copied data. Appearance and personal rules are stored under `%LOCALAPPDATA%\Voice`; `vocabulary.json` is plain text. Avoid sensitive data in aliases.
+
+## Offline examples and development
+
+The source tree includes `src\fixtures\morning.wav`, a synthetic, file-only Windows speech sample: “Good morning. Please send the meeting notes before lunch.” Open it with a US English recognizer; wording can vary. No microphone is needed. For a deterministic text-only exercise, paste the lines in `src\fixtures\corrections.txt` into Vocabulary, save, and open `src\fixtures\notes.txt`. Review the results for `TypeScript`, `API`, `River Team` and `build.log`.
+
+Use stable MSVC Rust, Visual Studio C++ build tools and the Windows SDK:
+
+```powershell
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+.\release.ps1
+```
+
+Tests cover WAV validation, real recognition of the synthetic WAV when a US English engine is installed, literal corrections, non-recursive matching, review/formatting, size limits and non-overwriting text export. Tests never open a microphone or change the clipboard. With dependencies cached, use `cargo test --locked --offline`.
