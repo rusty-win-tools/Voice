@@ -235,23 +235,22 @@ impl Voice {
         ));
         let height = (ui.available_height() - 86.).clamp(180., 540.);
         let mut edited = false;
-        ui.columns(2, |columns| {
+        pulse::card_row(ui, t, 2, |columns| {
             let raw = &mut columns[0];
             raw.label(pulse::section("Original input"));
-            pulse::card(t).show(raw, |ui| {
-                ui.set_min_width(ui.available_width());
-                ScrollArea::vertical()
-                    .id_salt("source")
-                    .max_height(height)
-                    .show(ui, |ui| {
-                        ui.add(Label::new(&self.session.raw).wrap().selectable(true));
-                    });
-            });
+            ScrollArea::vertical()
+                .id_salt("source")
+                .auto_shrink([false, false])
+                .max_height(height)
+                .show(raw, |ui| {
+                    ui.add(Label::new(&self.session.raw).wrap().selectable(true));
+                });
             let review = &mut columns[1];
             review.label(pulse::section("Corrected • editable"));
             ScrollArea::vertical()
                 .id_salt("review")
-                .max_height(height + 32.)
+                .auto_shrink([false, false])
+                .max_height(height)
                 .show(review, |ui| {
                     edited = ui
                         .add(
@@ -259,6 +258,7 @@ impl Voice {
                                 .id_salt(("reviewed", self.revision))
                                 .char_limit(TEXT_LIMIT)
                                 .desired_width(f32::INFINITY)
+                                .min_size(vec2(0., height))
                                 .desired_rows(12),
                         )
                         .changed();
