@@ -61,6 +61,23 @@ Removing a workset never removes source files.
 From Hub or a shortcut, `Voice.exe --handoff "C:\Example\input"` routes local
 paths through the same import flow at startup. Use supported input types only.
 
+## WinUI 3 preview
+
+The optional WinUI 3 interface uses a local Rust engine. It stores its own settings
+and Worksets under `%LOCALAPPDATA%\Rusty\Voice.WinUI`. The release downloads
+still use the original interface; some features and shortcuts differ.
+
+From the repository root, with the .NET 10 SDK, Windows App Runtime 2, stable Rust
+for MSVC, Visual C++ tools and the Windows SDK:
+
+```powershell
+dotnet build .\winui\RustyVoice.csproj -c Release -r win-x64
+cargo test --locked --release --manifest-path .\winui\engine\Cargo.toml
+```
+
+Open `RustyVoice.exe` in the build output. Keep `rusty-voice-engine.exe` and
+the other output files beside it. Press **Ctrl+Alt+J** for Worksets and help.
+
 ## Offline examples and development
 
 The source tree includes `src\fixtures\morning.wav`, a synthetic, file-only Windows speech sample: “Good morning. Please send the meeting notes before lunch.” Open it with a US English recognizer; wording can vary. No microphone is needed. For a deterministic text-only exercise, paste the lines in `src\fixtures\corrections.txt` into Vocabulary, save, and open `src\fixtures\notes.txt`. Review the results for `TypeScript`, `API`, `River Team` and `build.log`.

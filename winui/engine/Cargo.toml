@@ -1,0 +1,21 @@
+[package]
+name = "rusty-voice-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The classic library's integration tests expect its own fixture directory
+# and a live SAPI installation. The preview tests the adapter with synthetic input.
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+anyhow = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows = { version = "0.62", features = [
+    "Win32_Media_Audio", "Win32_Media_Speech", "Win32_System_Com",
+    "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming",
+] }
