@@ -47,6 +47,13 @@ Compare the hash with the entry in [SHA256SUMS.txt](https://github.com/rusty-win
 
 Voice does not record audio to disk, upload input, read the clipboard automatically or store a transcript history. Original and corrected text stay in process memory unless copied or explicitly saved. Save Notes before closing to keep the reviewed wording. Windows clipboard history/sync and the destination app can retain copied data. Appearance and personal rules are stored under `%LOCALAPPDATA%\Rusty\Voice.WinUI`; `vocabulary.json` is plain text. Avoid sensitive data in aliases.
 
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
+
 ## Worksets and offline guide
 
 Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
