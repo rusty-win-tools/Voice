@@ -323,9 +323,9 @@ impl Engine {
             .create(true)
             .truncate(false)
             .open(path)
-            .context("Cannot open the Voice preview session lock.")?;
+            .context("Cannot open the Voice session lock.")?;
         lock.try_lock()
-            .context("Another Voice preview is open. Use its window or close it first.")?;
+            .context("Another Voice window is open. Use its window or close it first.")?;
         Ok(lock)
     }
 
@@ -508,7 +508,7 @@ impl Engine {
         let session = self
             .session
             .as_mut()
-            .context("Voice was interrupted. Keep your edits and reopen the preview.")?;
+            .context("Voice was interrupted. Keep your edits and reopen Voice.")?;
         match op {
             "inspect" => self.inspect(request),
             "appendSelected" => self.append_selected(request),
@@ -537,7 +537,7 @@ impl Engine {
             "saveRules" => {
                 ensure!(
                     self.profile.is_some(),
-                    "Reopen the Voice preview before saving vocabulary."
+                    "Reopen Voice before saving vocabulary."
                 );
                 session.save_rules(
                     &crate::data_dir()?.join("vocabulary.json"),

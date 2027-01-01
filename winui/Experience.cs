@@ -22,9 +22,13 @@ public sealed partial class MainWindow
 
     private readonly List<ContentControl> _voicePages = [];
     private readonly TextBlock _inputTitle = Label("Microphone off");
-    private readonly TextBlock _inputInfo = Caption("Opening local vocabulary…");
+    private readonly TextBlock _inputInfo = Note("Opening local vocabulary…");
     private readonly TextBlock _interim = Caption("");
     private readonly TextBlock _inputHint = Note("");
+    private readonly Grid _speechReadings = new() { Visibility = Visibility.Collapsed };
+    private readonly TextBlock _elapsed = RustyUi.Cell("", numeric: true);
+    private readonly TextBlock _finalCount = RustyUi.Cell("", numeric: true);
+    private readonly TextBlock _rejectedCount = RustyUi.Cell("", numeric: true);
     private readonly ProgressBar _level = new() { Maximum = 100, Visibility = Visibility.Collapsed };
     private readonly ComboBox _language = new()
     {
@@ -33,28 +37,34 @@ public sealed partial class MainWindow
     };
     private readonly TextBlock _languageInfo = Note("Check languages to list local recognizers. This does not open a microphone or download anything.");
     private readonly StackPanel _fileReview = new() { Spacing = 10, Visibility = Visibility.Collapsed };
-    private readonly TextBox _plain = Multiline("Type or paste text", 102);
+    private readonly TextBox _plain = Multiline("Type or paste text", 122);
     private readonly TextBlock _plainStatus = Note("");
+    private readonly ContentControl _appendText = new();
     private readonly TextBlock _recent = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-    private readonly TextBlock _summary = Caption("No input yet");
+    private readonly ScrollViewer _recentView = new() { MaxHeight = 306 };
+    private readonly TextBlock _summary = Note("No input yet");
+    private readonly ContentControl _clearInput = new(), _clearReview = new(), _reapply = new();
     private readonly TextBox _original = Multiline("Original input", 336, true);
     private readonly TextBox _review = Multiline("Corrected · editable", 336);
     private readonly TextBlock _edits = Note("");
-    private readonly TextBox _rules = Multiline("Personal corrections", 124);
+    private readonly TextBox _rules = Multiline("Rules · one per line", 180);
     private readonly TextBox _heard = new() { Header = "Heard phrase", MaxLength = 128 };
     private readonly TextBox _replacement = new() { Header = "Replace with", MaxLength = 256 };
     private readonly CheckBox _technical = new() { Content = "Use built-in technical terms" };
-    private readonly TextBlock _terms = Note("");
-    private readonly TextBlock _ruleStatus = Caption("");
+    private readonly StackPanel _terms = new() { Spacing = 6 };
+    private readonly TextBlock _ruleStatus = Note("");
     private readonly TextBlock _trialResult = Note("");
-    private readonly TextBox _trial = new() { PlaceholderText = "Type a phrase to test; not added to your transcript.", MaxLength = 512 };
+    private readonly TextBox _trial = new() { PlaceholderText = "Enter a phrase to test", MaxLength = 512 };
     private readonly DispatcherTimer _trialTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
-    private readonly ComboBox _format = new() { MinWidth = 164 };
+    private readonly ComboBox _format = new() { Header = "Format", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock _formatInfo = Note("");
     private readonly TextBox _exact = Multiline("Exact output", 245, true);
-    private readonly TextBlock _characters = Caption("");
-    private readonly TextBox _filename = new() { Text = "Transcript", MaxLength = 160 };
+    private readonly TextBlock _characters = Note("");
+    private readonly TextBox _filename = new() { Header = "File name", Text = "Transcript", MaxLength = 160 };
+    private readonly ContentControl _copyOutput = new() { IsEnabled = false };
+    private readonly ContentControl _saveOutput = new() { IsEnabled = false };
     private readonly DispatcherTimer _speechTimer = new() { Interval = TimeSpan.FromMilliseconds(170) };
-    private Button? _stopVoice, _retryVoice;
+    private Button? _stopVoice, _retryVoice, _waveAccept;
     private Transcript? _document;
     private SavedRules? _activeRules;
     private SelectedFile? _selectedFile;
@@ -95,22 +105,28 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static StackPanel Actions(params UIElement[] children)
-    {
-        var panel = Column(children);
-        panel.Orientation = Orientation.Horizontal;
-        return panel;
-    }
+    private const double ReviewSplit = 680;
+    private const double OutputSplit = 710;
 
-    private static Grid Split(FrameworkElement left, FrameworkElement right)
+    private void SizeVoicePage(int page, double width, double height)
     {
-        var grid = new Grid { ColumnSpacing = 14 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
-        return grid;
+        if (height <= 0) return;
+        switch (page)
+        {
+            case 0:
+                _recentView.MaxHeight = Math.Clamp(height - 205, 155, 625);
+                _plain.Height = Math.Clamp(height * .2, 104, 220);
+                break;
+            case 1:
+                _original.Height = _review.Height = Math.Max(210, (height - 145) / (width < ReviewSplit ? 2 : 1));
+                break;
+            case 2:
+                _rules.Height = Math.Clamp(height - 338, 144, 610);
+                break;
+            case 3:
+                _exact.Height = Math.Max(215, height - (width < OutputSplit ? 295 : 165));
+                break;
+        }
     }
 
     private async Task<T> VoiceAsync<T>(object request) where T : class =>
@@ -154,8 +170,16 @@ public sealed partial class MainWindow
         _stopVoice.Visibility = _retryVoice.Visibility = Visibility.Collapsed;
         _interim.Visibility = _inputHint.Visibility = Visibility.Collapsed;
         _interim.FontStyle = Windows.UI.Text.FontStyle.Italic;
+        _interim.TextWrapping = TextWrapping.Wrap;
+        _interim.MaxLines = 2;
+        _inputInfo.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(_level, "Speech input level");
-        var status = Card(Column(Row(_inputTitle, _inputInfo, Actions(_stopVoice, _retryVoice)), _level, _inputHint, _interim));
+        _speechReadings.Children.Add(RustyUi.Cells(
+            (Row(Caption("Elapsed"), new Grid(), _elapsed), 1.15),
+            (Row(Caption("Final phrases"), new Grid(), _finalCount), 1.3),
+            (Row(Caption("Unclear"), new Grid(), _rejectedCount), 1)));
+        var status = RustyUi.Inset(Column(Row(_inputTitle, _inputInfo, RustyUi.Toolbar(_stopVoice, _retryVoice)),
+            _speechReadings, _level, _inputHint, _interim));
         void Page(string name, string icon, FrameworkElement body)
         {
             int index = _voicePages.Count;
@@ -165,6 +189,7 @@ public sealed partial class MainWindow
             var content = new ContentControl { Content = body, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             _voicePages.Add(content);
             var scroll = new ScrollViewer { Content = content };
+            scroll.SizeChanged += (_, args) => SizeVoicePage(index, args.NewSize.Width, args.NewSize.Height);
             Grid.SetRow(scroll, 1);
             page.Children.Add(scroll);
             AddPage(name, icon, page, async () =>
@@ -239,7 +264,7 @@ public sealed partial class MainWindow
             {
                 _inputInfo.Text = "Opening local vocabulary…";
                 var initial = await VoiceAsync<VoiceSetup>(new { op = "init" });
-                _terms.Text = string.Join("\n", initial.Technical.Select(pair => $"{pair[0]}   →   {pair[1]}"));
+                ShowTechnicalTerms(initial.Technical);
                 _format.ItemsSource = initial.Formats;
                 _format.SelectedIndex = 0;
                 SetDocument(initial.Document);
@@ -253,7 +278,7 @@ public sealed partial class MainWindow
         finally
         {
             _voiceBusy = false;
-            if (_document == null) _inputInfo.Text = "Could not open this session. Close any other Voice preview and retry.";
+            if (_document == null) _inputInfo.Text = "Could not open this session. Close any other Voice window and retry.";
             RefreshVoiceControls();
         }
     }
@@ -262,8 +287,17 @@ public sealed partial class MainWindow
     {
         _plain.PlaceholderText = "Append existing writing without using speech recognition.";
         _plain.TextChanged += (_, _) => UpdatePlainStatus();
-        var recent = new ScrollViewer { Content = _recent, MaxHeight = 174 };
-        _recent.SizeChanged += (_, _) => recent.ChangeView(null, recent.ScrollableHeight, null, true);
+        _recentView.Content = _recent;
+        AutomationProperties.SetName(_recentView, "Corrected transcript");
+        _recent.SizeChanged += (_, _) => _recentView.ChangeView(null, _recentView.ScrollableHeight, null, true);
+        var start = VoiceButton("Start microphone", () => StartInputAsync(null), true);
+        start.IsEnabled = false;
+        _language.SelectionChanged += (_, _) =>
+        {
+            start.IsEnabled = _language.SelectedIndex >= 0;
+            if (_waveAccept != null) _waveAccept.IsEnabled = _language.SelectedIndex >= 0;
+            ToolTipService.SetToolTip(_language, _language.SelectedItem);
+        };
         var check = VoiceButton("Check languages", async () =>
         {
             _languageInfo.Text = "Checking installed speech recognizers…";
@@ -274,6 +308,7 @@ public sealed partial class MainWindow
                 var list = await VoiceAsync<Recognizer[]>(new { op = "languages", consent = true });
                 var labels = list.Select(r => $"{r.Name}  ·  {r.Language}").ToArray();
                 _language.ItemsSource = labels;
+                _language.PlaceholderText = list.Length > 0 ? "Choose the speaker’s language" : "No recognizers installed";
                 int match = Array.FindIndex(labels, label => label == previous);
                 _language.SelectedIndex = match >= 0 ? match : list.Length == 1 ? 0 : -1;
                 _languageInfo.Text = list.Length > 0
@@ -286,39 +321,44 @@ public sealed partial class MainWindow
                 throw;
             }
         });
-        var append = VoiceButton("Add text", async () =>
+        _appendText.Content = VoiceButton("Add text", async () =>
         {
             await SyncReviewAsync();
             SetDocument(await VoiceAsync<Transcript>(new { op = "append", text = Lines(_plain.Text) }));
             _plain.Text = "";
             GoTo(1);
         });
-        return Column(
-            Card(Column(Heading("Local Windows speech recognition"), _language, _languageInfo,
-                Actions(check, VoiceButton("Start microphone", () => StartInputAsync(null), true),
-                    VoiceButton("Open WAV or TXT", OpenVoiceAsync)),
-                Note("Ctrl+O or drop one local file · 16-bit mono PCM WAV (8–48 kHz, up to 1 hour / 512 MiB) or UTF-8 TXT (256 KiB). Review first, then append to this session."))),
-            _fileReview,
-            Card(Column(_plain, _plainStatus, append)),
-            Card(Column(Heading("Corrected transcript"), recent, _summary,
-                Actions(Jump("Review text", 1, true), Jump("Format & copy", 3), VoiceButton("Clear", ClearVoiceAsync)))),
-            new Expander
-            {
-                Header = "Input not working?",
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Content = Column(
-                    Note("Check Windows Settings → Time & language → Language & region → Language options → Speech. Install a matching Microsoft desktop recognizer if needed, then check languages again."),
-                    Note("For a microphone, check the default speech input under System → Sound → Input and allow desktop apps in Privacy & security → Microphone."),
-                    Note("For a recording, try 16 kHz mono 16-bit PCM WAV. Pauses help the recognizer finish a phrase. Unfinished guesses are not appended."))
-            });
+        var open = VoiceButton("Open WAV or TXT", OpenVoiceAsync);
+        ToolTipService.SetToolTip(open, "Review one local file (Ctrl+O)");
+        var speech = Card(Column(_language, RustyUi.Toolbar(check, start), _languageInfo));
+        var writing = Card(Column(_plain, _plainStatus, _appendText));
+        var files = Card(Column(open, Note("Ctrl+O or drop one file. Review it before appending."),
+            Note("Mono 16-bit PCM WAV · 8–48 kHz · Up to 1 hour / 512 MiB\nUTF-8 TXT · Up to 256 KiB")));
+        _clearInput.Content = VoiceButton("Clear", ClearVoiceAsync);
+        var transcript = Card(Column(Heading("Corrected transcript"), _summary, RustyUi.Inset(_recentView),
+            RustyUi.Toolbar(Jump("Review text", 1, true), Jump("Format & copy", 3), _clearInput)));
+        var help = new Expander
+        {
+            Header = "Input not working?",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = Column(
+                Note("Check Windows Settings → Time & language → Language & region → Language options → Speech. Install a matching Microsoft desktop recognizer if needed, then check languages again."),
+                Note("For a microphone, check the default speech input under System → Sound → Input and allow desktop apps in Privacy & security → Microphone."),
+                Note("For a recording, try 16 kHz mono 16-bit PCM WAV. Pauses help the recognizer finish a phrase. Unfinished guesses are not appended."))
+        };
+        return Column(_fileReview, RustyUi.Pair(Column(speech, files, writing), Column(transcript, help), 700, .97));
     }
 
     private void UpdatePlainStatus()
     {
-        int size = Encoding.UTF8.GetByteCount(Lines(_plain.Text).Trim());
+        string text = Lines(_plain.Text);
+        int size = Encoding.UTF8.GetByteCount(text.Trim());
         int existing = Encoding.UTF8.GetByteCount(_document?.Raw ?? "");
         int remaining = Math.Max(0, 256 * 1024 - existing - (existing > 0 ? 1 : 0));
-        _plainStatus.Text = size > remaining
+        bool tooLarge = size > remaining || Encoding.UTF8.GetByteCount(text) > 256 * 1024;
+        _appendText.IsEnabled = size > 0 && !tooLarge;
+        _plainStatus.Text = tooLarge
             ? "Not enough room for this text. Shorten it or save and clear the current transcript."
             : $"{size:N0} bytes to append · {remaining:N0} bytes available for original input. Corrections also need to fit within 256 KiB.";
     }
@@ -361,12 +401,21 @@ public sealed partial class MainWindow
             await CallAsync(new { op = "dismissInput", ticket = selected.Ticket });
             DismissVoiceFile();
         });
-        var details = selected.Wave
-            ? $"{TimeSpan.FromMilliseconds(selected.Duration):g} · Local mono PCM WAV. Choose a language above. The microphone stays off."
-            : $"{selected.Words:N0} words · UTF-8 text\n\n{selected.Sample}";
+        _waveAccept = selected.Wave ? accept : null;
+        accept.IsEnabled = !selected.Wave || _language.SelectedIndex >= 0;
+        var path = Note(selected.Path);
+        path.IsTextSelectionEnabled = true;
+        var details = Column(Heading("Review selected file"), path, Note(selected.Wave
+            ? $"{TimeSpan.FromMilliseconds(selected.Duration):g} · Local mono PCM WAV. Choose a speech language first. The microphone stays off."
+            : $"{selected.Words:N0} words · UTF-8 text"));
+        if (!selected.Wave && !string.IsNullOrEmpty(selected.Sample))
+        {
+            var sample = Note(selected.Sample);
+            sample.IsTextSelectionEnabled = true;
+            details.Children.Add(RustyUi.Inset(new ScrollViewer { Content = sample, MaxHeight = 105 }));
+        }
         _fileReview.Children.Clear();
-        _fileReview.Children.Add(Card(Column(Heading("Review selected file"), Note(selected.Path), Note(details),
-            Actions(accept, dismiss))));
+        _fileReview.Children.Add(Card(RustyUi.Pair(details, RustyUi.Toolbar(accept, dismiss), 635, 1.55)));
         _fileReview.Visibility = Visibility.Visible;
         GoTo(0);
         _fileReview.StartBringIntoView();
@@ -375,6 +424,7 @@ public sealed partial class MainWindow
     private void DismissVoiceFile()
     {
         _selectedFile = null;
+        _waveAccept = null;
         _fileReview.Children.Clear();
         _fileReview.Visibility = Visibility.Collapsed;
     }
@@ -429,6 +479,7 @@ public sealed partial class MainWindow
         _microphone = state.Microphone;
         if (state.Document != null) SetDocument(state.Document);
         if (_stopVoice != null) _stopVoice.Visibility = ShowIf(_running && !state.Stopping);
+        _speechReadings.Visibility = ShowIf(_running);
         _level.Visibility = ShowIf(_running && _microphone);
         _level.Value = state.Level;
         string counts = $"{state.Phrases} final · {state.Rejected} unclear";
@@ -441,7 +492,10 @@ public sealed partial class MainWindow
                 (false, true) => "Transcribing · mic off",
                 _ => "Opening WAV…"
             };
-            _inputInfo.Text = $"{state.Elapsed / 60:00}:{state.Elapsed % 60:00} · {counts} · {_sourceLabel}";
+            _inputInfo.Text = _sourceLabel;
+            _elapsed.Text = $"{state.Elapsed / 60:00}:{state.Elapsed % 60:00}";
+            _finalCount.Text = $"{state.Phrases:N0}";
+            _rejectedCount.Text = $"{state.Rejected:N0}";
             string last = _document?.Reviewed ?? "";
             _inputHint.Text = state.Hint ?? "";
             _inputHint.Visibility = ShowIf(_inputHint.Text.Length > 0);
@@ -454,7 +508,7 @@ public sealed partial class MainWindow
         {
             _speechTimer.Stop();
             _requestStop = false;
-            Title = "Rusty Voice Preview";
+            Title = "Rusty Voice";
             _interim.Text = _inputHint.Text = "";
             _interim.Visibility = _inputHint.Visibility = Visibility.Collapsed;
             _inputTitle.Text = "Microphone off";
@@ -476,18 +530,19 @@ public sealed partial class MainWindow
             _plain.StartBringIntoView();
             _plain.Focus(FocusState.Keyboard);
         });
-        var reapply = VoiceButton("Reapply vocabulary", async () =>
+        _reapply.Content = VoiceButton("Reapply vocabulary", async () =>
         {
             if ((Modified || _document?.Manual == true) && !await ConfirmAsync("Replace manual edits?",
                 "This rebuilds the corrected text from the original using the saved rules.", "Reapply")) return;
             SetDocument(await VoiceAsync<Transcript>(new { op = "reapply", consent = true }));
         });
+        _clearReview.Content = VoiceButton("Clear", ClearVoiceAsync);
+        ToolTipService.SetToolTip(_reapply, "Rebuild the corrected text from the original using saved rules.");
         return Column(
-            Card(Column(Heading("Check the wording"), _edits,
-                Note("New phrases append without changing your edits. Reapply rebuilds from the original."),
-                Actions(reapply, Jump("Vocabulary", 2), VoiceButton("Clear", ClearVoiceAsync), Jump("Format & copy", 3, true)))),
-            Split(Card(_original), Card(_review)),
-            Actions(add, VoiceButton("Open WAV or TXT", OpenVoiceAsync)));
+            RustyUi.Toolbar(Jump("Format & copy", 3, true), _reapply, Jump("Vocabulary", 2),
+                add, VoiceButton("Open WAV or TXT", OpenVoiceAsync), _clearReview),
+            RustyUi.Pair(Card(_original), Card(_review), ReviewSplit),
+            _edits, Note("New phrases preserve your edits. Reapply rebuilds the corrected text from the original."));
     }
 
     private void UpdateEditSummary()
@@ -495,16 +550,11 @@ public sealed partial class MainWindow
         if (_document == null) return;
         bool changed = Modified;
         int bytes = Encoding.UTF8.GetByteCount(Lines(_review.Text));
-        _edits.Text = $"{_document.Changes} automatic corrections · {bytes:N0} UTF-8 bytes"
+        _edits.Text = $"{_document.Changes:N0} automatic corrections · {bytes:N0} UTF-8 bytes"
             + ((_document.Manual || changed) ? " · Manually edited" : "")
             + ((_document.Dirty || changed) ? " · Unsaved" : "")
             + (bytes > 256 * 1024 ? "\nOver 256 KiB. Shorten the corrected text before adding input or formatting." : "");
-        if (changed && _rendered != null)
-        {
-            _rendered = null;
-            _exact.Text = "";
-            _characters.Text = "The reviewed wording has changed.";
-        }
+        if (changed && _rendered != null) ResetOutput();
     }
 
     private void SetDocument(Transcript doc)
@@ -512,11 +562,14 @@ public sealed partial class MainWindow
         _document = doc;
         if (Lines(_original.Text) != doc.Raw) _original.Text = doc.Raw;
         if (Lines(_review.Text) != doc.Reviewed) _review.Text = doc.Reviewed;
-        _review.IsReadOnly = doc.Raw.Length == 0;
-        _recent.Text = doc.Raw.Length == 0 ? "Final phrases appear here. Interim guesses are never inserted."
+        bool hasInput = doc.Raw.Length > 0;
+        _review.IsReadOnly = !hasInput;
+        _clearInput.IsEnabled = _clearReview.IsEnabled = _reapply.IsEnabled = hasInput;
+        _recent.Text = !hasInput ? "Choose a speech language, open a file or add text. Only final phrases enter the transcript."
             : doc.Reviewed.Length == 0 ? "The corrected transcript is empty. Edit it or reapply vocabulary in Review." : doc.Reviewed;
-        _summary.Text = doc.Raw.Length == 0 ? "No input yet" : $"{doc.Words:N0} words · {doc.Changes:N0} automatic changes";
-        _rendered = null;
+        _summary.Text = !hasInput ? "No input yet" : $"{doc.Words:N0} words · {doc.Changes:N0} automatic changes"
+            + (doc.Dirty ? " · Unsaved" : "");
+        ResetOutput();
         UpdateEditSummary();
         UpdatePlainStatus();
     }
@@ -534,14 +587,29 @@ public sealed partial class MainWindow
         GoTo(0);
     }
 
+    private void ShowTechnicalTerms(string[][] pairs)
+    {
+        _terms.Children.Clear();
+        _terms.Children.Add(RustyUi.Cells((Caption("Heard phrase"), 1.15), (Caption("Correction"), 1)));
+        foreach (var pair in pairs)
+        {
+            var heard = RustyUi.Cell(pair[0]);
+            var replacement = RustyUi.Cell(pair[1]);
+            heard.IsTextSelectionEnabled = replacement.IsTextSelectionEnabled = true;
+            _terms.Children.Add(RustyUi.Cells((heard, 1.15), (replacement, 1)));
+        }
+    }
+
     private FrameworkElement VocabularyPage()
     {
-        _terms.IsTextSelectionEnabled = true;
         _rules.PlaceholderText = "river team => River Team";
+        _heard.PlaceholderText = "river team";
+        _replacement.PlaceholderText = "River Team";
         _technical.Checked += (_, _) => UpdateRuleStatus();
         _technical.Unchecked += (_, _) => UpdateRuleStatus();
         _rules.TextChanged += (_, _) => UpdateRuleStatus();
         AutomationProperties.SetName(_trial, "Try the saved rules");
+        _trialResult.IsTextSelectionEnabled = true;
         _trial.TextChanged += (_, _) => ScheduleTrial();
         _trialTimer.Tick += async (_, _) =>
         {
@@ -577,19 +645,28 @@ public sealed partial class MainWindow
             if (_activeRules != null && RulesModified && await ConfirmAsync("Discard unsaved rules?", "Restore the last saved vocabulary.", "Revert"))
                 SetRules(_activeRules);
         });
-        return Column(
-            Card(Column(Heading("Personal corrections"), _ruleStatus,
-                Note("One heard phrase => replacement per line. Whole phrases, case-insensitive, longest match first. Up to 256 rules / 32 KiB. Saved locally in plain text."),
-                Split(_heard, _replacement), add, _rules, Actions(save, revert, Jump("Review", 1)))),
-            Card(Column(_technical, Note("Built-in terms such as a p i → API are applied after recognition. Your rules take precedence."),
-                new Expander { Header = "All technical terms", Content = _terms, HorizontalAlignment = HorizontalAlignment.Stretch })),
-            Card(Column(Heading("Try the saved rules"), _trial, _trialResult)));
+        var editor = Card(Column(Heading("Personal corrections"), _ruleStatus,
+            RustyUi.Pair(_heard, _replacement, 360), add, _rules,
+            Note("Use heard phrase => replacement. Whole phrases match regardless of case, longest first. Up to 256 rules / 32 KiB, saved locally in plain text."),
+            RustyUi.Toolbar(save, revert, Jump("Review", 1))));
+        var trial = Card(Column(Heading("Try the saved rules"), _trial, RustyUi.Inset(_trialResult)));
+        var builtIn = Card(Column(_technical,
+            Note("Voice applies terms like a p i → API after recognition. Personal rules take precedence. Choose Save & use to apply changes to future input."),
+            new Expander
+            {
+                Header = "All technical terms",
+                Content = new ScrollViewer { Content = _terms, MaxHeight = 312 },
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
+            }));
+        return RustyUi.Pair(editor, Column(trial, builtIn), 675, 1.35);
     }
 
     private void ScheduleTrial()
     {
         _trialTimer.Stop();
-        _trialResult.Text = "";
+        _trialResult.Text = string.IsNullOrEmpty(_trial.Text)
+            ? "Test the last saved vocabulary without changing your transcript."
+            : "Checking the saved rules…";
         if (_voicePage == 2 && !string.IsNullOrEmpty(_trial.Text)) _trialTimer.Start();
     }
 
@@ -602,8 +679,13 @@ public sealed partial class MainWindow
         UpdateRuleStatus();
     }
 
-    private void UpdateRuleStatus() => _ruleStatus.Text =
-        $"{_activeRules?.Count ?? 0} custom rules active" + (RulesModified ? " · Unsaved changes" : "");
+    private void UpdateRuleStatus()
+    {
+        int bytes = Encoding.UTF8.GetByteCount(Lines(_rules.Text));
+        _ruleStatus.Text = $"{_activeRules?.Count ?? 0} custom rules active · {bytes:N0} bytes"
+            + (RulesModified ? " · Unsaved changes" : "")
+            + (bytes > 32 * 1024 ? " · Over 32 KiB" : "");
+    }
 
     private FrameworkElement OutputPage()
     {
@@ -612,28 +694,46 @@ public sealed partial class MainWindow
         _exact.PlaceholderText = "Add text in Dictate or correct your transcript in Review.";
         _format.SelectionChanged += async (_, _) =>
         {
+            _formatInfo.Text = _format.SelectedItem switch
+            {
+                "Notes" => "Keep the reviewed wording and line breaks.",
+                "Chat" => "Combine the text into one line.",
+                "Email" => "Add a greeting, paragraphs and a sign-off.",
+                "Checklist" => "Turn each nonempty line into a Markdown task.",
+                "Code comment" => "Prefix each line with //.",
+                _ => ""
+            };
             if (_voicePage == 3 && !_voiceBusy) await GuardAsync(() => WhileIdleAsync(() => Task.CompletedTask));
         };
-        return Column(
-            Card(Column(Heading("Format the reviewed wording"),
-                Actions(_format, VoiceButton("Copy for pasting", CopyVoiceAsync, true), Jump("Review", 1)),
-                _exact, _characters,
-                Note("Ctrl+Shift+C copies the exact output. Paste with Ctrl+V in your destination app. Voice never injects keystrokes."))),
-            Card(Column(Heading("Save a new UTF-8 text file"),
-                Row(Label("File name"), _filename, VoiceButton("Choose folder & save", SaveVoiceAsync)),
-                Note("Ctrl+S · A .txt extension is added. Existing files are never replaced. Save Notes to keep the reviewed wording."))));
+        _copyOutput.Content = VoiceButton("Copy for pasting", CopyVoiceAsync, true);
+        _saveOutput.Content = VoiceButton("Choose folder & save", SaveVoiceAsync);
+        var preview = Card(Column(_format, _formatInfo, _exact, _characters));
+        var copy = Card(Column(RustyUi.Toolbar(_copyOutput, Jump("Review", 1)),
+            Note("Ctrl+Shift+C copies the exact output. Paste with Ctrl+V in your destination app. Voice never injects keystrokes.")));
+        var save = Card(Column(Heading("Save a new UTF-8 file"), _filename, _saveOutput,
+            Note("Ctrl+S · Voice adds .txt and never replaces an existing file. Save Notes to keep your reviewed wording.")));
+        return RustyUi.Pair(preview, Column(copy, save), OutputSplit, 1.52);
+    }
+
+    private void ResetOutput()
+    {
+        _rendered = null;
+        _exact.Text = _characters.Text = "";
+        _copyOutput.IsEnabled = _saveOutput.IsEnabled = false;
     }
 
     private async Task PrepareOutputAsync()
     {
         await SyncReviewAsync();
         if (_format.SelectedItem is not string format || (_rendered != null && _renderedFormat == format)) return;
-        _exact.Text = "";
+        ResetOutput();
         _characters.Text = "Formatting…";
         _rendered = (await CallAsync(new { op = "output", format })).GetString() ?? "";
         _renderedFormat = format;
         _exact.Text = _rendered;
-        _characters.Text = $"{_rendered.EnumerateRunes().Count():N0} characters";
+        _copyOutput.IsEnabled = _saveOutput.IsEnabled = _rendered.Length > 0;
+        _characters.Text = _rendered.Length > 0 ? $"{_rendered.EnumerateRunes().Count():N0} characters"
+            : "No reviewed text to copy or save.";
     }
 
     private async Task<string> ReviewedOutputAsync()
