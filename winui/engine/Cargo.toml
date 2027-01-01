@@ -2,6 +2,7 @@
 name = "rusty-voice-engine"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 publish = false
 
 # The classic library's integration tests expect its own fixture directory
